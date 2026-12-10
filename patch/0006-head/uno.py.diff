@@ -1,0 +1,75 @@
+--- a/vllm/v1/worker/gpu/spec_decode/uno.py
++++ b/vllm/v1/worker/gpu/spec_decode/uno.py
+@@ -44,6 +44,7 @@
+     refuse_uncaptured_eager_draft,
+     uno_draft_moe_enabled,
+ )
++from vllm.v1.worker.gpu.spec_decode.uno_head import UnoCausalHead, load_causal_head
+ from vllm.v1.worker.gpu.spec_decode.uno_plookup import (
+     NMAX as _PLOOKUP_NMAX,
+     PromptLookup,
+@@ -749,8 +750,56 @@
+             return super()._greedy_sample_draft(hidden_states)
+         return self._draft_vocab_ids[self._draft_vocab_logits(hidden_states).argmax(dim=-1)]
+ 
++    # Causal head (UNO_HEAD, uno_head.py); None drafts every row in parallel, as before.
++    causal_head: UnoCausalHead | None = None
++
++    def _arm_causal_head(self) -> None:
++        path = self.speculative_config.uno_lora_path
++        head = load_causal_head(path, self.vocab_size, self.dtype, self.device)
++        if head is None:
++            logger.info("Uno causal head: off")
++            return
++        if self.use_local_argmax_reduction:
++            raise ValueError("The Uno causal head needs full draft logits; local argmax reduction is not compatible")
++        if self.draft_watermarker is not None:
++            raise ValueError("The Uno causal head is not compatible with draft watermarking")
++        self.causal_head = head
++        logger.info("Uno causal head: on (rank %d, %d candidates per noise row, from %s)",
++                    head.rank, head.num_candidates, path)
++
++    def _full_draft_logits(self, hidden_states: torch.Tensor) -> torch.Tensor:
++        """Draft logits over the whole vocabulary (-inf outside UNO_DRAFT_VOCAB), safe to rewrite in place."""
++        if self._draft_vocab_weight is None:
++            return self.model.compute_logits(hidden_states)
++        logits = self._draft_vocab_full[: hidden_states.shape[0]]
++        logits.fill_(float("-inf"))
++        logits.index_copy_(1, self._draft_vocab_ids, self._draft_vocab_logits(hidden_states).to(logits.dtype))
++        return logits
++
++    def _sample_draft_with_head(self, hidden_states, sample_src_positions, idx_mapping, temperature, seeds,
++                                draft_step, draft_logits):
++        head = self.causal_head
++        logits = self._full_draft_logits(hidden_states)
++        if draft_logits is None:
++            return head.greedy(logits, self.k)
++        from vllm.v1.worker.gpu.sample.gumbel import gumbel_sample
++        k = self.k
++        pos = sample_src_positions.view(-1, k)
++        idx = idx_mapping.view(-1, k)
++        col = draft_step.view(-1, k)
++
++        def sample_row(j: int, row: torch.Tensor) -> torch.Tensor:
++            return gumbel_sample(row, idx[:, j], temperature, seeds, pos[:, j], apply_temperature=True,
++                                 is_drafting=True, logits_cache=draft_logits, logits_cache_col=col[:, j],
++                                 use_fp64=self.use_fp64_gumbel)
++
++        return head.sample(logits, k, sample_row)
++
+     def sample_draft(self, hidden_states, sample_src_positions, idx_mapping, temperature, seeds,
+                      draft_step, draft_logits):
++        if self.causal_head is not None:
++            return self._sample_draft_with_head(hidden_states, sample_src_positions, idx_mapping, temperature,
++                                                seeds, draft_step, draft_logits)
+         if self._draft_vocab_weight is None or draft_logits is None:
+             return super().sample_draft(hidden_states, sample_src_positions, idx_mapping, temperature,
+                                         seeds, draft_step, draft_logits)
+@@ -787,6 +836,7 @@
+         self.model = target_model
+         self._validate_local_argmax_reduction()
+         self._arm_draft_vocab()
++        self._arm_causal_head()
+         layers = get_layers_from_vllm_config(
+             self.vllm_config,
+             AttentionLayerBase,  # type: ignore[type-abstract]
