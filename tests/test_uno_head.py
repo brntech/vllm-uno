@@ -141,14 +141,14 @@ class LoaderTests(unittest.TestCase):
         self.env = dict(os.environ)
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self.env)))
 
-    def write(self, vocab=32, rank=4, config_vocab=None, kind="vanilla", prefix="rectifier.", names=None):
+    def write(self, vocab=32, rank=4, config_vocab=None, kind="vanilla", prefix="rectifier.", names=None, **extra):
         from safetensors.torch import save_file
 
         tensors = {f"{prefix}markov_w1.weight": torch.randn(vocab, rank), f"{prefix}markov_w2.weight": torch.randn(vocab, rank)}
         if names is not None:
             tensors = {n: torch.randn(vocab, rank) for n in names}
         save_file(tensors, os.path.join(self.dir, H.WEIGHTS_FILE))
-        config = {"type": kind, "rank": rank, "vocab_size": vocab if config_vocab is None else config_vocab}
+        config = {"type": kind, "rank": rank, "vocab_size": vocab if config_vocab is None else config_vocab, **extra}
         with open(os.path.join(self.dir, H.CONFIG_FILE), "w", encoding="utf-8") as fh:
             json.dump(config, fh)
 
@@ -183,11 +183,36 @@ class LoaderTests(unittest.TestCase):
         os.environ["UNO_HEAD"] = "yes"
         with self.assertRaises(ValueError):
             H.head_mode_from_env()
+        os.environ.pop("UNO_HEAD_CANDIDATES", None)
+        self.assertIsNone(H.candidates_from_env())
         os.environ["UNO_HEAD_CANDIDATES"] = "0"
         with self.assertRaises(ValueError):
             H.candidates_from_env()
         os.environ["UNO_HEAD_CANDIDATES"] = "64"
         self.assertEqual(H.candidates_from_env(), 64)
+
+    def test_recorded_count_is_served_and_never_overridden(self):
+        os.environ.pop("UNO_HEAD_CANDIDATES", None)
+        self.write(num_candidates=17)
+        self.assertEqual(self.load().num_candidates, 17)
+        os.environ["UNO_HEAD_CANDIDATES"] = "17"
+        self.assertEqual(self.load().num_candidates, 17)
+        os.environ["UNO_HEAD_CANDIDATES"] = "16"  # within the vocabulary: only the conflict check can refuse it
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            self.load()
+        os.environ.pop("UNO_HEAD_CANDIDATES")
+        for bad in (33, 0, "17", 17.0, True):
+            self.write(num_candidates=bad)
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.load()
+
+    def test_explicit_count_over_the_vocabulary_is_refused(self):
+        self.write()
+        os.environ["UNO_HEAD_CANDIDATES"] = "33"
+        with self.assertRaises(ValueError):
+            self.load()
+        os.environ["UNO_HEAD_CANDIDATES"] = "32"
+        self.assertEqual(self.load().num_candidates, 32)
 
 
 if __name__ == "__main__":

@@ -41,13 +41,30 @@ def head_mode_from_env() -> str:
     return mode
 
 
-def candidates_from_env() -> int:
+def candidates_from_env() -> int | None:
+    """UNO_HEAD_CANDIDATES as an int, or None when unset (then the export's recorded count, else the default)."""
     raw = os.environ.get("UNO_HEAD_CANDIDATES", "").strip()
     if not raw:
-        return DEFAULT_CANDIDATES
+        return None
     if not raw.isdigit() or int(raw) < 1:
         raise ValueError(f"UNO_HEAD_CANDIDATES must be a positive integer; got {raw!r}")
     return int(raw)
+
+
+def resolve_candidates(recorded: object, explicit: int | None, vocab_size: int, where: str) -> int:
+    """The candidate count to serve: the one the export records, an explicit one that must agree with it, else the
+    default. A recorded or explicit count must fit the vocabulary; only the unrecorded default shrinks to a tiny one."""
+    if recorded is not None and (type(recorded) is not int or not 1 <= recorded <= vocab_size):
+        raise ValueError(
+            f"Uno causal head num_candidates must be an integer in [1, {vocab_size}]; got {recorded!r} in {where}"
+        )
+    if explicit is not None and not 1 <= explicit <= vocab_size:
+        raise ValueError(f"Uno causal head candidates {explicit} must be in [1, {vocab_size}]")
+    if recorded is not None and explicit is not None and explicit != recorded:
+        raise ValueError(f"UNO_HEAD_CANDIDATES={explicit} conflicts with num_candidates={recorded} recorded in {where}")
+    if recorded is not None:
+        return recorded
+    return explicit if explicit is not None else min(DEFAULT_CANDIDATES, vocab_size)
 
 
 class UnoCausalHead:
@@ -174,8 +191,14 @@ def load_causal_head(
     w1 = state["markov_w1.weight"]
     if "rank" in config and int(config["rank"]) != w1.shape[-1]:
         raise ValueError(f"Uno causal head rank: config says {config['rank']}, weights have {w1.shape[-1]}")
+    count = resolve_candidates(
+        config.get("num_candidates"),
+        candidates_from_env() if num_candidates is None else num_candidates,
+        vocab_size,
+        config_path,
+    )
     return UnoCausalHead(
         w1.to(device=device, dtype=dtype).contiguous(),
         state["markov_w2.weight"].to(device=device, dtype=dtype).contiguous(),
-        candidates_from_env() if num_candidates is None else num_candidates,
+        count,
     )
