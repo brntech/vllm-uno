@@ -58,8 +58,9 @@ rotated.
 Figures are the geometric mean of the six cells at that concurrency (three domains, two samplings), 512-token
 completion cap. The head on is 1.29x, 1.31x and 1.29x the same LoRA with the head off, and 1.21x, 1.19x and 1.22x the
 earlier LoRA. Uno is built for latency. At eight requests in flight the head on serves 678 tok/s against 560 plain. At
-32 requests in flight plain decoding gives the most total throughput (1,918 tok/s here), so serve plain for batch-heavy
-loads.
+32 requests in flight the GPU is already busy with real work, and every request also checks its drafts at each step,
+so plain decoding gives the most total throughput (1,918 tok/s here). Memory is not the limit: all 32 requests run at
+once and the KV cache stays under a third full.
 
 IFM's own reference engine served the same three adapters on the same GPU, the same day, with the same prompts and
 cells (bf16 base, draft block of 8). Head on over head off is 1.31x, 1.26x and 1.29x there against 1.29x, 1.31x and
