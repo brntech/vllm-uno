@@ -101,7 +101,7 @@ It is not a 32-active-sequence profile or a performance cell.
 | Draft vocabulary | on by default since v0.4.0: `UNO_DRAFT_VOCAB=/opt/uno-kit/release/gemma4-draft-vocab-65536.json` (65,536 Gemma 4 token ids ranked on open data); an empty value restores the full-vocabulary draft head; verification always scores the full vocabulary |
 | Prompt lookup | off by default; since v0.4.3 `UNO_PLOOKUP_L=L` (1 to 8) verifies L tokens copied from the request after the K Uno drafts, and `UNO_PLOOKUP_MAX_CTX=N` limits it to requests whose context is at most N tokens |
 | Draft MoE top-k | off by default; `UNO_DRAFT_MOE_TOPK=4` opts in (SM86 only); since v0.4.3 a launch that would leave a reachable draft batch without a captured graph is refused at startup |
-| Causal head | since v0.4.5, `UNO_HEAD=auto` (default) uses the head an adapter ships; the Gemma 4 adapters ship none, so this profile runs the v0.4.4 draft path |
+| Causal head | since v0.4.5, `UNO_HEAD=auto` (default) uses the head an adapter ships, and the Gemma 4 adapters serve exactly as in v0.4.4 |
 | Generation defaults | `--generation-config vllm` |
 
 The Gemma capacity bound is `max_num_seqs=8` times `K=4`, so the largest served
@@ -167,8 +167,8 @@ are `UNO_RECOMMENDED=1` with `UNO_GEMMA_SPLITKV_MULTI=0`.
 IFM's Uno-Plus adapters can ship a causal head (rectifier): `rectifier_config.json`
 and `rectifier_model.safetensors` in the Uno LoRA's own directory (next to its
 `adapter_config.json`). With `UNO_HEAD=auto` (the
-default) the engine uses it when both files are there; our Gemma 4 adapters ship
-none, so they run the v0.4.4 path unchanged. The head scores each noise row's top
+default) the engine uses it when both files are there. Adapters without a head,
+such as our Gemma 4 adapters, serve exactly as in v0.4.4. The head scores each noise row's top
 candidates with `W1[previous draft] . W2[candidate]` and drafts the rows left to
 right; row 0 is unchanged. The candidate count is the one the export records
 (`num_candidates`), else 256; `UNO_HEAD_CANDIDATES` must agree with a recorded
@@ -183,8 +183,8 @@ before sampling; a candidate masked out of the vocabulary stays masked. Either r
 an incomplete export and is refused in `auto` and `on`; a malformed export
 refuses at startup. The measured arm is IFM's K2-Horizon-7B Uno-Plus adapter at
 K=7 ([RELEASE-NOTES-0.4.5.md](../RELEASE-NOTES-0.4.5.md),
-`evidence/release-0.4.5/`). The head and the adapters are IFM's (MIT); the port
-is ours.
+`evidence/release-0.4.5/`). IFM (MBZUAI-IFM) built the causal head and the
+adapters (MIT). BroadNet built the vLLM serving port.
 
 ### AMD Radeon (ROCm image, v0.4.4)
 

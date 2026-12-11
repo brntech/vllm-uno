@@ -2,12 +2,12 @@
 
 **v0.4.5** serves the causal head (rectifier) that IFM's Uno-Plus adapters ship. With `UNO_HEAD=auto`, the default, a
 server uses the head when the Uno adapter carries `rectifier_config.json` and `rectifier_model.safetensors`; an adapter
-without them (our Gemma 4 adapters), or `UNO_HEAD=off`, runs the v0.4.4 path unchanged. On one RTX 3090 with IFM's
-K2-Horizon-7B Uno-Plus adapter, the head on decodes **1.29x, 1.31x and 1.29x** what the same LoRA decodes with the head
-off at one, eight and 32 requests in flight, and **1.80x** plain decoding one request at a time (24 open prompts in
-math, code and prose, two samplings, 512-token completion cap; geometric means). The output is the model's own (see
-[RELEASE-NOTES-0.4.5.md](RELEASE-NOTES-0.4.5.md)); image `ghcr.io/brntech/vllm-uno:0.4.5`. The head and the Uno-Plus
-adapters are IFM's; the serving port is ours.
+without them (our Gemma 4 adapters), or `UNO_HEAD=off`, serves exactly as in v0.4.4. With IFM's K2-Horizon-7B
+Uno-Plus adapter, v0.4.5 decodes **1.80x** as fast as plain decoding one request at a time (**2.48x** on math), and
+Uno-Plus runs **1.19x to 1.22x** ahead of IFM's earlier Uno adapter at one, eight and 32 requests in flight, the same
+speedups IFM's own reference engine gives to within 0.05 (24 open prompts in math, code and prose, two samplings,
+512-token completion cap, geometric means). The output is the model's own (see
+[RELEASE-NOTES-0.4.5.md](RELEASE-NOTES-0.4.5.md)). Image: `ghcr.io/brntech/vllm-uno:0.4.5`. IFM (MBZUAI-IFM) built the causal head and the Uno-Plus adapters (MIT). BroadNet built the vLLM serving port.
 
 **v0.4.4** makes Uno fast with several requests in flight, turns the recommended Gemma 4 settings on with one switch,
 `UNO_RECOMMENDED=1`, and ships a new Gemma 4 adapter whose last training stage drafts as many tokens as those settings
@@ -61,7 +61,7 @@ through vLLM's OpenAI-compatible server. The integration provides a native
 two-pass speculative path with draft-only LoRA routing, asynchronous scheduling,
 private draft CUDA graph replay, prefix caching, and seed-row reuse. The causal
 head and the [Uno-Plus](https://github.com/MBZUAI-IFM/uno-plus) adapters it
-serves are IFM's work (MIT); the port is ours.
+serves are IFM's work (MIT). BroadNet built the vLLM serving port.
 
 This repository is an independent community implementation by the BroadNet
 Research Team. The Uno method and trained adapters are the work of IFM and the
@@ -118,8 +118,8 @@ sliding-window MoE model with `K=4` speculative tokens:
   (`UNO_HEAD=auto`, the default), required with `UNO_HEAD=on`, disabled with
   `UNO_HEAD=off`. It biases the drafts on the token before them and serves
   `UNO_HEAD_CANDIDATES` candidates per noise row (the count the export records,
-  else 256). Our Gemma 4 adapters ship no head, so they run the v0.4.4 path
-  under the default.
+  else 256). Adapters without a head, such as our Gemma 4 adapters, serve
+  exactly as in v0.4.4.
 
 **Causal head.** [IFM's Uno-Plus](https://github.com/MBZUAI-IFM/uno-plus)
 adapters add a rectifier to Uno's noise rows: each draft is scored with

@@ -3,11 +3,13 @@
 Uno for vLLM v0.4.5 serves the **causal head** that IFM's Uno-Plus adapters ship. Adapters from
 [Uno-Plus](https://github.com/MBZUAI-IFM/uno-plus) can carry a rectifier next to the LoRA. With `UNO_HEAD=auto`, the
 default, the server scores each noise row's drafts with the token drafted before it, and the adapter's own head is what
-does it. An adapter without a head, such as our Gemma 4 adapters, runs the v0.4.4 path unchanged.
+does it. Adapters without a head, such as our Gemma 4 adapters, serve exactly as in v0.4.4.
 
-On one RTX 3090 with IFM's K2-Horizon-7B FP8 model and Uno-Plus adapter (K=7), the head on decodes **1.29x, 1.31x and
-1.29x** what the same LoRA decodes with the head off at one, eight and 32 requests in flight, and **1.80x** plain
-decoding one request at a time. The output is the model's own.
+On IFM's K2-Horizon-7B FP8 model with its Uno-Plus adapter (K=7), v0.4.5 decodes **1.80x** as fast as plain decoding
+one request at a time, and **2.48x** on math prompts. The head adds **1.29x to 1.31x** over the same adapter without it,
+and puts Uno-Plus **1.19x to 1.22x** ahead of IFM's earlier Uno adapter at one, eight and 32 requests in flight. IFM's
+own reference engine, run on the same GPU and prompts, gives the same speedups to within 0.05. The output is the
+model's own.
 
 ## What changed
 
@@ -33,7 +35,7 @@ decoding one request at a time. The output is the model's own.
   masked out of the vocabulary stays masked. A malformed export is refused at startup with a
   message naming the file.
 - **Which adapters ship a head.** IFM's Uno-Plus exports that carry the two rectifier files, such as
-  `IFM/K2-Horizon-7B-Uno-Plus`. Our Gemma 4 adapters (`Broadnet/gemma-4-26B-A4B-uno-adapter`) ship none.
+  `IFM/K2-Horizon-7B-Uno-Plus`. Our Gemma 4 adapters (`Broadnet/gemma-4-26B-A4B-uno-adapter`) serve exactly as in v0.4.4.
 - Nothing else moves: the image is the v0.4.4 release image plus the head module and its hook in `uno.py`. Same vLLM
   build, profiles, draft vocabulary and LoRA kernel configs. The launcher adds the rectifier pair to a Hub-id download,
   and its measured `UNO_RECOMMENDED=1` Gemma command is unchanged. With an adapter that ships no head, a v0.4.5 server
@@ -55,8 +57,14 @@ rotated.
 
 Figures are the geometric mean of the six cells at that concurrency (three domains, two samplings), 512-token
 completion cap. The head on is 1.29x, 1.31x and 1.29x the same LoRA with the head off, and 1.21x, 1.19x and 1.22x the
-earlier LoRA. At 32 requests in flight the same session served 1,918 tok/s plain and 630 tok/s head on: aggregate
-completion tokens per cell wall second over the complete serving paths.
+earlier LoRA. Uno is built for latency. At eight requests in flight the head on serves 678 tok/s against 560 plain. At
+32 requests in flight plain decoding gives the most total throughput (1,918 tok/s here), so serve plain for batch-heavy
+loads.
+
+IFM's own reference engine served the same three adapters on the same GPU, the same day, with the same prompts and
+cells (bf16 base, draft block of 8). Head on over head off is 1.31x, 1.26x and 1.29x there against 1.29x, 1.31x and
+1.29x here, and head on over the earlier LoRA 1.25x, 1.19x and 1.20x against 1.21x, 1.19x and 1.22x.
+`IFM-ENGINE.md` in `evidence/release-0.4.5/` has both engines side by side, acceptance lengths included.
 
 | one request at a time | math | code | prose |
 | --- | ---: | ---: | ---: |
@@ -94,7 +102,7 @@ profiles serve as in v0.4.4.
 
 ## Credit
 
-The causal head and the Uno-Plus adapters are IFM's work (MBZUAI-IFM, MIT). The serving port is ours. Uno's concept DOI
+IFM (MBZUAI-IFM) built the causal head and the Uno-Plus adapters (MIT). BroadNet built the vLLM serving port. Uno's concept DOI
 is [10.5281/zenodo.22820511](https://doi.org/10.5281/zenodo.22820511). The method is
 [Sahoo et al.](https://arxiv.org/abs/2609.04010). IFM's implementation is
 [MBZUAI-IFM/uno-plus](https://github.com/MBZUAI-IFM/uno-plus).

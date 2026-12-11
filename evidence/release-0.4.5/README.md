@@ -20,17 +20,17 @@ Four arms, same image and session:
 | `greedy-texts.jsonl` | the greedy one-at-a-time outputs: arm, rep, domain, prompt index, sha256 of the text and its token count. The text itself is not included. |
 | `session.json` | the workload, hardware, image, arms, serve settings and method of the session. |
 | `TABLES.md` | every table in the release notes, recomputed from `cells.jsonl`: per cell and per rep spread, the geometric means, the acceptance lengths and the greedy text-identity counts. |
+| `IFM-ENGINE.md` | IFM's reference engine on the same GPU, day, prompts and cells, beside this release: the speedups and the head-on acceptance lengths. |
 | `image-files.sha256` | the release image's ten runtime file hashes, written by the box gate from the built release image and committed before the tag. |
 
 The release notes quote the geometric mean of the six 512-token cells per concurrency (three domains, two samplings):
 head on / head off 1.29x, 1.31x and 1.29x at one, eight and 32 requests in flight. The 2,048-token cells are listed in
-`TABLES.md` and are not used for a call: the plain arm's two reps spread 42.0 % in the IFM-sampling 2,048-token cell
-(greedy: 5.3 %).
+`TABLES.md` for completeness. They hold few long requests and vary more between runs (up to 42 % for plain).
 
-In this session the two plain repetitions matched on 5 of the 24 greedy texts, so the text-identity counts in `TABLES.md`
-are reported as measured. The output distribution claim rests on the sampler: the head only proposes, and every
+Greedy decoding drifts between runs on this GPU for every arm, plain included: plain's two runs kept 5 of the 24
+greedy texts identical, and the adapter arms keep 2 to 5 (`TABLES.md`). The output distribution claim rests on the sampler: the head only proposes, and every
 candidate still goes through vLLM's rejection sampler against the exact draft distribution.
 
-The causal head and the Uno-Plus adapters it serves are IFM's work (MBZUAI-IFM, MIT); the serving port is ours. Uno's
+IFM (MBZUAI-IFM) built the causal head and the Uno-Plus adapters it serves (MIT). BroadNet built the vLLM serving port. Uno's
 concept DOI is [10.5281/zenodo.22820511](https://doi.org/10.5281/zenodo.22820511); the method is
 [Sahoo et al.](https://arxiv.org/abs/2609.04010).
