@@ -101,6 +101,7 @@ It is not a 32-active-sequence profile or a performance cell.
 | Draft vocabulary | on by default since v0.4.0: `UNO_DRAFT_VOCAB=/opt/uno-kit/release/gemma4-draft-vocab-65536.json` (65,536 Gemma 4 token ids ranked on open data); an empty value restores the full-vocabulary draft head; verification always scores the full vocabulary |
 | Prompt lookup | off by default; since v0.4.3 `UNO_PLOOKUP_L=L` (1 to 8) verifies L tokens copied from the request after the K Uno drafts, and `UNO_PLOOKUP_MAX_CTX=N` limits it to requests whose context is at most N tokens |
 | Draft MoE top-k | off by default; `UNO_DRAFT_MOE_TOPK=4` opts in (SM86 only); since v0.4.3 a launch that would leave a reachable draft batch without a captured graph is refused at startup |
+| Causal head | since v0.4.5, `UNO_HEAD=auto` (default) uses the head an adapter ships; the Gemma 4 adapters ship none, so this profile runs the v0.4.4 draft path |
 | Generation defaults | `--generation-config vllm` |
 
 The Gemma capacity bound is `max_num_seqs=8` times `K=4`, so the largest served
@@ -119,6 +120,8 @@ CLI flags:
 | `UNO_PLOOKUP_L` | Since v0.4.3: lookup tokens verified after the K Uno drafts, 1 to 8; unset or `0` is off (the v0.4.2 path). `release/serve.sh` reads the same variable and sets `num_speculative_tokens = K + L`; a value outside 0..8 stops the launcher |
 | `UNO_PLOOKUP_MAX_CTX` | Since v0.4.3: a request whose context (prompt plus output) is above this many tokens verifies only the K Uno drafts; unset is no gate; must be a positive integer. The target also captures full CUDA graphs at the gated width |
 | `UNO_GEMMA_SPLITKV_MULTI` | Since v0.4.4: `1` (also `true`, `yes`, `on`) admits steps with several requests of the same width to the split-KV attention kernel; unset, empty or `0` is off (the v0.4.3 path). `release/serve.sh` adds capture sizes 48, 56 and 64 with it, and refuses it without `UNO_GEMMA_SPLITKV=1`, on the Qwen3 profile, or with more than 9 verify rows per request (`UNO_K` + `UNO_PLOOKUP_L` + 1) |
+| `UNO_HEAD` | Since v0.4.5: `auto` (default) uses the causal head when the adapter ships `rectifier_config.json` and `rectifier_model.safetensors`; `on` (also `1`, `true`, `yes`) requires one and refuses at startup without it; `off` (also `0`, `false`, `no`) never uses one. Read by the engine, not the launcher |
+| `UNO_HEAD_CANDIDATES` | Since v0.4.5: candidates per noise row for the causal head. Unset serves the count the export records (`num_candidates`), else 256. An explicit value must equal a recorded count and fit the vocabulary; a conflict or an out-of-vocabulary value is refused at startup |
 
 `UNO_DRAFT_MOE_TOPK=4` requires an SM86 device and tensor parallelism 1. Since
 v0.4.3 the server checks it at startup. It refuses to start when it will capture
@@ -158,6 +161,30 @@ The v0.4.3 recommended settings, `-e UNO_K=5 -e UNO_PLOOKUP_L=2
 -e UNO_PLOOKUP_MAX_CTX=4096 -e UNO_DRAFT_MOE_TOPK=4`
 ([RELEASE-NOTES-0.4.3.md](../RELEASE-NOTES-0.4.3.md), `evidence/release-0.4.3/`),
 are `UNO_RECOMMENDED=1` with `UNO_GEMMA_SPLITKV_MULTI=0`.
+
+### Causal head (v0.4.5)
+
+IFM's Uno-Plus adapters can ship a causal head (rectifier): `rectifier_config.json`
+and `rectifier_model.safetensors` in the Uno LoRA's own directory (next to its
+`adapter_config.json`). With `UNO_HEAD=auto` (the
+default) the engine uses it when both files are there; our Gemma 4 adapters ship
+none, so they run the v0.4.4 path unchanged. The head scores each noise row's top
+candidates with `W1[previous draft] . W2[candidate]` and drafts the rows left to
+right; row 0 is unchanged. The candidate count is the one the export records
+(`num_candidates`), else 256; `UNO_HEAD_CANDIDATES` must agree with a recorded
+count. The adapter directory is untrusted: the config is opened first, must be a
+regular file, is read at most 64 KiB + 1 byte through that descriptor, and is
+validated before any tensor is loaded; the safetensors header (names, shapes,
+dtypes, rank and byte bounds) is checked before tensors load, and weights must
+stay finite through conversion; the largest bias the tables can produce must be
+at most 128. A rectified score that is ever non-finite falls back to its base
+candidate value and is kept within the draft row's number format
+before sampling; a candidate masked out of the vocabulary stays masked. Either rectifier file alone is
+an incomplete export and is refused in `auto` and `on`; a malformed export
+refuses at startup. The measured arm is IFM's K2-Horizon-7B Uno-Plus adapter at
+K=7 ([RELEASE-NOTES-0.4.5.md](../RELEASE-NOTES-0.4.5.md),
+`evidence/release-0.4.5/`). The head and the adapters are IFM's (MIT); the port
+is ours.
 
 ### AMD Radeon (ROCm image, v0.4.4)
 
@@ -211,10 +238,16 @@ overlay in `patch/0005-v0.4.4/`, built the same way:
 docker build -f patch/0005-v0.4.4/Dockerfile -t vllm-uno:0.4.4 .
 ```
 
-`BASE_IMAGE` must retain the shown immutable digest and commit-matched
-dependency stack. The release Dockerfile clones the embedded CI workspace and
-checks out the exact base locally; it preserves compiled vLLM/CUDA libraries
-while overlaying verified Python source.
+The v0.4.5 image is the published v0.4.4 image (pinned by digest) plus the
+overlay in `patch/0006-head/`, built the same way:
+
+```bash
+docker build -f patch/0006-head/Dockerfile -t vllm-uno:0.4.5 .
+```
+
+`FROM` retains the shown immutable digest and commit-matched dependency stack. The
+release Dockerfile uses a literal pinned base (a build arg cannot replace it) and
+overlays verified Python source while preserving compiled vLLM/CUDA libraries.
 
 ## Runtime settings
 
@@ -233,6 +266,8 @@ UNO_PROFILE=gemma4 bash release/serve.sh [MODEL [LOCAL_ADAPTER]] [-- VLLM_ARGUME
 | `UNO_PLOOKUP_MAX_CTX` | unset (no gate) | Context length above which a request verifies no lookup tokens (gemma4 recommended: `4096`) |
 | `UNO_GEMMA_SPLITKV_MULTI` | unset (off) | Split-KV attention for steps with several requests, and capture sizes 48, 56 and 64 (gemma4 only; recommended: `1`) |
 | `UNO_RECOMMENDED` | `0` | `1` sets the recommended gemma4 values of `UNO_K`, `UNO_PLOOKUP_L`, `UNO_PLOOKUP_MAX_CTX`, `UNO_DRAFT_MOE_TOPK` and `UNO_GEMMA_SPLITKV_MULTI` where they are not set; refused with the qwen3 profile |
+| `UNO_HEAD` | `auto` | Since v0.4.5: `auto` uses the adapter's causal head when it ships one, `on` requires it, `off` never uses it |
+| `UNO_HEAD_CANDIDATES` | unset | Since v0.4.5: candidates per noise row; unset serves the export's recorded count, else 256; must agree with a recorded count and fit the vocabulary |
 | `UNO_MASK_TOKEN_ID` | `151669` (`qwen3`), `262144` (`gemma4`) | Exclusive Uno noise-range upper bound; must be greater than 1 |
 | `UNO_NOISE_LOW` | unset (`qwen3`, field default 1), `0` (`gemma4`) | Inclusive Uno noise-range lower bound |
 | `UNO_NOISE_SEED` | `0` (`qwen3`), `29` (`gemma4`) | Deterministic MRV2 noise-generator seed |

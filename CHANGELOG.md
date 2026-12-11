@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-11
+
+### Added
+
+- The causal head (rectifier) that IFM's Uno-Plus adapters ship, used when the Uno LoRA's own directory carries `rectifier_config.json` and `rectifier_model.safetensors` (`UNO_HEAD=auto`, the default). Each noise row is scored with `W1[previous draft] . W2[candidate]` over its top candidates, and the rows are drafted left to right; row 0 is unchanged. `UNO_HEAD=on` requires a head, `UNO_HEAD=off` never uses one, and an adapter without the files (our Gemma 4 adapters) runs the v0.4.4 path under the default. Either rectifier file alone is an incomplete export and is refused in `auto` and `on`. `UNO_HEAD_CANDIDATES` sets the candidates per noise row; unset, it serves the count the export records (`num_candidates`) or 256 when the export records none, and a value that conflicts with the recorded count is refused. The draft logits outside the candidates are `-inf`, so the cached proposal distribution is exact for the unchanged rejection sampler. The adapter directory is untrusted: the config is opened first, must be a regular file, is read at most 64 KiB + 1 byte through that descriptor, and is validated before any tensor loads; the safetensors header (names, shapes, dtypes, rank at most 4096, each table at most 256 MiB and both at most 512 MiB) is checked before any tensor is loaded, and weights must stay finite and within 10,000 through conversion. A rectified score that is ever non-finite falls back to its base candidate value before sampling; a malformed export is refused at startup.
+- Measured on one RTX 3090 with IFM's K2-Horizon-7B FP8 model and Uno-Plus adapter (K=7): 24 open prompts in math, code and prose, 512-token completions, two samplings, one, eight and 32 requests in flight. The head on decodes 1.29x, 1.31x and 1.29x what the same LoRA decodes with the head off (geometric means of tokens per second), and 1.80x plain decoding one request at a time; at 32 requests in flight plain decoding is faster (0.33x). `RELEASE-NOTES-0.4.5.md`, `evidence/release-0.4.5/`.
+- CPU tests in `tests/v0.4.5/` (the head's draft chain against a brute-force reference, the loader's refusals and the untrusted export, the v0.4.4 draft dispatch for a headless adapter or `UNO_HEAD=off`, the launcher's dry run and engine argv unchanged with a Hub-id download tested against a stub, and the unrecorded-count path against the vendored measured build). The v0.4.4 and v0.4.3 suites are unchanged.
+
+### Changed
+
+- Image `ghcr.io/brntech/vllm-uno:0.4.5` = the v0.4.4 release image (literal digest) plus the overlay in `patch/0006-head/` (`uno_head.py` and its hook in `uno.py`) and the v0.4.5 launcher, built from the repository root (`docker build -f patch/0006-head/Dockerfile .`). Same vLLM build, profiles, draft vocabulary and LoRA kernel configs; the launcher adds the rectifier pair to a Hub-id download without changing the measured engine command, does not read the head switches, and with an adapter that ships no head the server runs the v0.4.4 path.
+- The head is IFM's (MBZUAI-IFM, MIT); the port is ours. Uno's concept DOI: 10.5281/zenodo.22820511.
+
 ## [0.4.4-rocm] - 2026-10-08
 
 ### Added
@@ -171,3 +184,9 @@ First public tagged version of Uno for vLLM.
 [0.4.2]: https://github.com/brntech/vllm-uno/releases/tag/v0.4.2
 
 [0.4.3]: https://github.com/brntech/vllm-uno/releases/tag/v0.4.3
+
+[0.4.4]: https://github.com/brntech/vllm-uno/releases/tag/v0.4.4
+
+[0.4.4-rocm]: https://github.com/brntech/vllm-uno/releases/tag/v0.4.4-rocm
+
+[0.4.5]: https://github.com/brntech/vllm-uno/releases/tag/v0.4.5

@@ -1,0 +1,17 @@
+{
+ "arms": {
+  "earlier-lora": "IFM/K2-Horizon-7B-Uno adapter (no head shipped), v0.4.4 path",
+  "plain": "plain decoding, no adapter, no speculative decoding",
+  "uno-plus-head-off": "IFM/K2-Horizon-7B-Uno-Plus adapter, UNO_HEAD=0",
+  "uno-plus-head-on": "IFM/K2-Horizon-7B-Uno-Plus adapter, UNO_HEAD=1"
+ },
+ "cells": 20,
+ "date": "2026-12-10",
+ "engine": "the v0.4.4 release image plus the causal-head overlay at vllm-uno commit 6b05f93 (the measured build; v0.4.5 adds load checks and the launcher's rectifier fetch around the same head math)",
+ "hardware": "one NVIDIA RTX 3090 (24 GB)",
+ "method": "one vLLM server per arm and rep; a warmup prompt and a prompt check before the cells; speculative counters read from /metrics around each cell; aggregate tokens per second = completion tokens / wall seconds of the cell",
+ "rows": 160,
+ "serve_settings": "--trust-remote-code --chat-template-content-format string --max-num-seqs 32 --kv-cache-memory-bytes 6442450944 --compilation-config {\"cudagraph_capture_sizes\":[1,2,4,8,16,24,32,48,64,96,128,144,192,256]}; Uno arms: UNO_PROFILE=qwen3 UNO_K=7 UNO_MASK_TOKEN_ID=250624 UNO_NOISE_LOW=1, one RTX 3090",
+ "texts": 192,
+ "workload": "IFM K2-Horizon-7B FP8 with the Uno-Plus adapter, 24 open prompts (8 each math, code, prose), a 512-token completion cap at 1, 8 and 32 requests in flight under greedy and IFM sampling, plus an 8-request math cell at a 2,048-token cap; every arm twice, arm order rotated"
+}
